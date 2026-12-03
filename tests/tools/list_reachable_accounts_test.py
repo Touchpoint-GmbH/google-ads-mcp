@@ -120,6 +120,41 @@ def test_hierarchy_without_own_entry_is_reported(use_directory):
     )
 
 
+def _two_hierarchies():
+    return FakeDirectory(
+        {
+            TOUCHPOINT_MCC.customer_id: (
+                TOUCHPOINT_MCC,
+                SUB_MCC,
+                SHARED_CLIENT,
+            ),
+            OTHER_MCC.customer_id: (OTHER_MCC,),
+        }
+    )
+
+
+def test_name_filter_ignores_case(use_directory):
+    use_directory(_two_hierarchies())
+
+    result = tool_module.list_reachable_accounts(name_contains="mcc")
+
+    assert [a["name"] for a in result["accounts"]] == [
+        "Other MCC",
+        "Sub MCC",
+        "Touchpoint MCC",
+    ]
+
+
+def test_too_many_accounts_fail_with_a_request_to_filter(
+    use_directory, monkeypatch
+):
+    use_directory(_two_hierarchies())
+    monkeypatch.setattr(tool_module, "_MAX_ACCOUNTS", 3)
+
+    with pytest.raises(ToolError, match="4 accounts match.*name_contains"):
+        tool_module.list_reachable_accounts()
+
+
 def test_listing_failure_raises_tool_error(use_directory):
     use_directory(
         FakeDirectory({}, listing_error=_google_ads_exception("not ads user"))

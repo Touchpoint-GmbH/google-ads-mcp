@@ -2,13 +2,18 @@ from types import SimpleNamespace
 
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware
 import pytest
 
 import ads_mcp.login_customer_id_middleware as middleware_module
 from ads_mcp.login_customer_id_middleware import LoginCustomerIdMiddleware
+from ads_mcp.login_customer_id_rejection_middleware import (
+    LoginCustomerIdRejectionMiddleware,
+)
 
 RESOLVED = "9999999999"
 UNREACHABLE = "8888888888"
+BROKEN = "7777777777"
 
 
 class FakeResolver:
@@ -19,7 +24,26 @@ class FakeResolver:
         self.calls.append((user_key, customer_id))
         if customer_id == UNREACHABLE:
             raise ToolError(f"Customer {customer_id} is not reachable")
+        if customer_id == BROKEN:
+            raise RuntimeError("connection reset")
         return RESOLVED
+
+
+class Recorder(Middleware):
+    """Stands where audit and usage logging run in the real server."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict, str]] = []
+
+    async def on_call_tool(self, context, call_next):
+        arguments = dict(context.message.arguments or {})
+        try:
+            result = await call_next(context)
+        except ToolError:
+            self.calls.append((context.message.name, arguments, "error"))
+            raise
+        self.calls.append((context.message.name, arguments, "ok"))
+        return result
 
 
 @pytest.fixture
@@ -28,13 +52,24 @@ def resolver():
 
 
 @pytest.fixture
-def server(resolver):
+def recorder():
+    return Recorder()
+
+
+@pytest.fixture
+def executed():
+    return []
+
+
+@pytest.fixture
+def server(resolver, recorder, executed):
     server = FastMCP("test")
 
     @server.tool
     def search(
         customer_id: str | int, login_customer_id: str | int | None = None
     ) -> dict:
+        executed.append(customer_id)
         return {"login_customer_id": login_customer_id}
 
     @server.tool
@@ -48,6 +83,8 @@ def server(resolver):
         return "ok"
 
     server.add_middleware(LoginCustomerIdMiddleware(resolver))
+    server.add_middleware(recorder)
+    server.add_middleware(LoginCustomerIdRejectionMiddleware())
     return server
 
 
@@ -56,11 +93,20 @@ async def _call(server, tool, arguments):
         return (await client.call_tool(tool, arguments)).structured_content
 
 
-async def test_missing_login_customer_id_is_resolved(server, resolver):
+async def test_missing_login_customer_id_is_resolved(
+    server, resolver, recorder
+):
     result = await _call(server, "search", {"customer_id": "123-456-7890"})
 
     assert result == {"login_customer_id": RESOLVED}
     assert resolver.calls == [("application-default-credentials", "1234567890")]
+    assert recorder.calls == [
+        (
+            "search",
+            {"customer_id": "123-456-7890", "login_customer_id": RESOLVED},
+            "ok",
+        )
+    ]
 
 
 async def test_explicit_login_customer_id_is_kept(server, resolver):
@@ -94,9 +140,28 @@ async def test_invalid_customer_id_is_rejected(server):
         await _call(server, "search", {"customer_id": "abc"})
 
 
-async def test_resolver_error_reaches_the_caller(server):
+async def test_rejected_call_is_logged_but_never_executed(
+    server, recorder, executed
+):
     with pytest.raises(ToolError, match="not reachable"):
         await _call(server, "search", {"customer_id": UNREACHABLE})
+
+    assert recorder.calls == [("search", {"customer_id": UNREACHABLE}, "error")]
+    assert executed == []
+
+
+async def test_rejection_does_not_leak_into_the_next_call(server, executed):
+    async with Client(server) as client:
+        with pytest.raises(ToolError):
+            await client.call_tool("search", {"customer_id": UNREACHABLE})
+        await client.call_tool("search", {"customer_id": "1234567890"})
+
+    assert executed == ["1234567890"]
+
+
+async def test_unexpected_resolver_failure_becomes_tool_error(server):
+    with pytest.raises(ToolError, match="could not be resolved: connection"):
+        await _call(server, "search", {"customer_id": BROKEN})
 
 
 async def test_tool_without_customer_id_is_left_alone(server, resolver):

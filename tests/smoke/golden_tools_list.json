@@ -485,10 +485,23 @@
       "annotations": {
         "readOnlyHint": true
       },
-      "description": "Lists every Google Ads account you can reach, with names.\n\nCovers the accounts you can access directly and every account below them\nin manager hierarchies. Use it to find an account's customer_id by name.\nOther tools take these customer IDs without login_customer_id; the server\npicks the manager account to go through.",
+      "description": "Lists the Google Ads accounts you can reach, with names.\n\nCovers the accounts you can access directly and every account below them\nin manager hierarchies. Use it to find an account's customer_id by name.\n\nThe result has two lists. \"accounts\" holds customer_id, name, is_manager,\nstatus and reachable_through: the directly accessible accounts this\naccount is reachable through, including its own ID if you can access it\ndirectly. \"unreadable\" holds directly accessible accounts whose hierarchy\ncould not be read, with the error; accounts below them may be missing.\n\nOther tools take these customer IDs without login_customer_id; the server\npicks the route. Only if it reports several possible manager accounts,\npass one of the account's reachable_through IDs as login_customer_id.\n\nA result with too many accounts fails with a request to narrow it with\nname_contains.",
       "inputSchema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "name_contains": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Case-insensitive part of the account name to filter by."
+          }
+        },
         "type": "object"
       },
       "name": "customers_list_reachable_accounts",

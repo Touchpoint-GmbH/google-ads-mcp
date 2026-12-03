@@ -10,6 +10,7 @@ from ads_mcp.login_customer_id_resolver import (
     REFRESH_COOLDOWN_SECONDS,
     LoginCustomerIdResolver,
 )
+from ads_mcp.reachable_accounts import HIERARCHY_RETRY_SECONDS
 
 TOUCHPOINT_MCC = "1000000001"
 OTHER_MCC = "2000000002"
@@ -135,16 +136,61 @@ def test_priority_manager_without_direct_access_is_skipped():
     assert TOUCHPOINT_MCC not in directory.calls
 
 
-def test_unreadable_hierarchy_does_not_block_other_managers():
+def test_unreadable_priority_manager_fails_instead_of_another_route():
+    directory = FakeDirectory(
+        {TOUCHPOINT_MCC, OTHER_MCC, CLIENT},
+        {OTHER_MCC: {CLIENT}},
+        failing={TOUCHPOINT_MCC},
+    )
+
+    with pytest.raises(ToolError) as raised:
+        _resolver(directory, (TOUCHPOINT_MCC,)).resolve(USER, CLIENT)
+
+    message = str(raised.value)
+    assert f"below {TOUCHPOINT_MCC} could not be read" in message
+    assert "hierarchy unavailable" in message
+
+
+def test_unreadable_other_manager_does_not_block_other_routes():
     directory = FakeDirectory(
         {TOUCHPOINT_MCC, OTHER_MCC},
         {OTHER_MCC: {CLIENT}},
         failing={TOUCHPOINT_MCC},
     )
 
-    resolved = _resolver(directory, (TOUCHPOINT_MCC,)).resolve(USER, CLIENT)
+    assert _resolver(directory).resolve(USER, CLIENT) == OTHER_MCC
 
-    assert resolved == OTHER_MCC
+
+def test_unreadable_hierarchy_is_read_again_after_a_minute():
+    directory = FakeDirectory(
+        {TOUCHPOINT_MCC}, {TOUCHPOINT_MCC: {CLIENT}}, failing={TOUCHPOINT_MCC}
+    )
+    clock = FakeClock()
+    resolver = _resolver(directory, (TOUCHPOINT_MCC,), clock)
+    with pytest.raises(ToolError):
+        resolver.resolve(USER, CLIENT)
+    directory.failing.clear()
+
+    clock.now += HIERARCHY_RETRY_SECONDS - 1
+    with pytest.raises(ToolError):
+        resolver.resolve(USER, CLIENT)
+    clock.now += 1
+
+    assert resolver.resolve(USER, CLIENT) == TOUCHPOINT_MCC
+    assert directory.calls.count(TOUCHPOINT_MCC) == 2
+
+
+def test_ambiguity_names_unreadable_hierarchies():
+    directory = FakeDirectory(
+        {TOUCHPOINT_MCC, OTHER_MCC, SUB_MCC},
+        {TOUCHPOINT_MCC: {CLIENT}, OTHER_MCC: {CLIENT}},
+        failing={SUB_MCC},
+    )
+
+    with pytest.raises(ToolError) as raised:
+        _resolver(directory).resolve(USER, CLIENT)
+
+    assert f"below {SUB_MCC} could not be read" in str(raised.value)
 
 
 def test_unreachable_customer_names_unreadable_hierarchies():
@@ -274,4 +320,14 @@ def test_from_env_rejects_invalid_configuration(
     monkeypatch.setenv(env_var, value)
 
     with pytest.raises(ValueError):
+        LoginCustomerIdResolver.from_env()
+
+
+def test_from_env_rejects_invalid_default_next_to_priority(
+    directory_from_env, monkeypatch
+):
+    monkeypatch.setenv(resolver_module.PRIORITY_ENV_VAR, TOUCHPOINT_MCC)
+    monkeypatch.setenv(resolver_module.DEFAULT_ENV_VAR, "123456789")
+
+    with pytest.raises(ValueError, match="GOOGLE_ADS_LOGIN_CUSTOMER_ID:"):
         LoginCustomerIdResolver.from_env()

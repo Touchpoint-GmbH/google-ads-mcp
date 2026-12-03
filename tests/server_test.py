@@ -24,6 +24,10 @@ def _isolated_middleware(server):
     return patch.object(server, "middleware", list(server.middleware))
 
 
+def _middleware_names(server):
+    return [type(middleware).__name__ for middleware in server.middleware]
+
+
 class TestUtils(unittest.TestCase):
     """Test cases for the server module."""
 
@@ -53,12 +57,22 @@ class TestUtils(unittest.TestCase):
             with _isolated_middleware(server.mcp):
                 with patch.object(server.mcp, "run") as run:
                     server.run_server()
+                names = _middleware_names(server.mcp)
 
         run.assert_called_once_with(
             transport="streamable-http",
             port=18080,
             host="0.0.0.0",
             uvicorn_config={"access_log": False},
+        )
+        self.assertEqual(
+            names[-4:],
+            [
+                "LoginCustomerIdMiddleware",
+                "AuditMiddleware",
+                "UsageLogMiddleware",
+                "LoginCustomerIdRejectionMiddleware",
+            ],
         )
 
     def test_oauth_access_token_not_logged(self):
@@ -92,31 +106,25 @@ class TestUtils(unittest.TestCase):
             with _isolated_middleware(server.mcp):
                 with patch.object(server.mcp, "run") as run:
                     server.run_server()
+                names = _middleware_names(server.mcp)
 
         run.assert_called_once_with()
-
-    def test_login_customer_id_middleware_runs_directly_before_audit(self):
-        from ads_mcp import server
-        from ads_mcp.audit import AuditMiddleware
-        from ads_mcp.login_customer_id_middleware import (
-            LoginCustomerIdMiddleware,
+        self.assertEqual(
+            names[-3:],
+            [
+                "LoginCustomerIdMiddleware",
+                "AuditMiddleware",
+                "LoginCustomerIdRejectionMiddleware",
+            ],
         )
 
-        with patch.dict(server.os.environ, {}, clear=True):
-            with _isolated_middleware(server.mcp):
-                server.insert_login_customer_id_middleware(server.mcp)
-                types = [type(m) for m in server.mcp.middleware]
-
-        audit_index = types.index(AuditMiddleware)
-        self.assertIs(types[audit_index - 1], LoginCustomerIdMiddleware)
-
-    def test_login_customer_id_middleware_requires_audit(self):
+    def test_login_customer_id_resolution_requires_audit(self):
         from fastmcp import FastMCP
         from ads_mcp import server
 
         with patch.dict(server.os.environ, {}, clear=True):
             with self.assertRaises(RuntimeError):
-                server.insert_login_customer_id_middleware(FastMCP("bare"))
+                server.install_login_customer_id_resolution(FastMCP("bare"))
 
     def test_tasks_extension_registered(self):
         """Tests that the tasks extension required by task-enabled tools is registered."""

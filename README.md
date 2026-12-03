@@ -155,7 +155,7 @@ When a tool call has a `customer_id` but no `login_customer_id`, the server pick
 2. Otherwise the customer itself, if the user can access it directly.
 3. Otherwise the one manager the user can access directly that the customer is below; of nested managers, the outermost.
 
-Several unrelated managers, or none, fail the call with an error that lists them. Accessible accounts are cached per user for an hour; an unknown customer triggers one reload, at most once a minute. An explicit `login_customer_id` is used as given, but must be a 10-digit customer ID. Google still decides on every call whether the user has access.
+Several unrelated managers, or none, fail the call with an error that lists them. If the hierarchy of a manager from the priority list cannot be read, the call fails instead of taking another route; other unreadable hierarchies are skipped and named in errors. Unreadable hierarchies are read again after a minute. Accessible accounts are cached per user for an hour; an unknown customer triggers one reload, at most once a minute. An explicit `login_customer_id` is used as given, but must be a 10-digit customer ID. Rejected calls still pass the audit and usage logging. Google still decides on every call whether the user has access.
 
 Without `GOOGLE_ADS_LOGIN_CUSTOMER_ID_PRIORITY`, a single `GOOGLE_ADS_LOGIN_CUSTOMER_ID` serves as the priority list. Invalid values in either variable stop the server at startup.
 

@@ -12,6 +12,7 @@ from google.ads.googleads.errors import GoogleAdsException
 
 from ads_mcp.account_directory import AccountDirectory
 from ads_mcp.customer_id import parse_customer_id
+from ads_mcp.hierarchy_unreadable_error import HierarchyUnreadableError
 from ads_mcp.reachable_accounts import ReachableAccounts
 import ads_mcp.utils as utils
 
@@ -26,7 +27,8 @@ class LoginCustomerIdResolver:
 
     Order of preference: the first manager from the priority list the customer
     is below, then direct access to the customer, then the single (outermost)
-    other manager the customer is below.
+    other manager the customer is below. An unreadable hierarchy of a priority
+    manager fails the call instead of falling back to another route.
     """
 
     def __init__(
@@ -69,7 +71,7 @@ class LoginCustomerIdResolver:
 
     def _load(self, user_key: str) -> ReachableAccounts:
         try:
-            accounts = ReachableAccounts.load(self._directory, self._clock())
+            accounts = ReachableAccounts.load(self._directory, self._clock)
         except GoogleAdsException as ex:
             raise ToolError(
                 "Could not list the Google Ads accounts your Google account "
@@ -82,10 +84,15 @@ class LoginCustomerIdResolver:
         self, accounts: ReachableAccounts, customer_id: str
     ) -> str | None:
         for manager_id in self._priority:
-            if manager_id in accounts.direct_ids and (
-                accounts.is_reachable_through(manager_id, customer_id)
-            ):
-                return manager_id
+            if manager_id not in accounts.direct_ids:
+                continue
+            try:
+                if accounts.is_reachable_through(manager_id, customer_id):
+                    return manager_id
+            except HierarchyUnreadableError as ex:
+                raise ToolError(
+                    _unreadable_priority_message(customer_id, ex)
+                ) from ex
 
         if customer_id in accounts.direct_ids:
             return customer_id
@@ -93,7 +100,7 @@ class LoginCustomerIdResolver:
         candidates = [
             manager_id
             for manager_id in sorted(accounts.direct_ids - set(self._priority))
-            if accounts.is_reachable_through(manager_id, customer_id)
+            if _is_readable_route(accounts, manager_id, customer_id)
         ]
         if not candidates:
             return None
@@ -103,19 +110,31 @@ class LoginCustomerIdResolver:
             for manager_id in candidates
             if not any(
                 other != manager_id
-                and accounts.is_reachable_through(other, manager_id)
+                and _is_readable_route(accounts, other, manager_id)
                 for other in candidates
             )
         ]
         if len(outermost) == 1:
             return outermost[0]
-        raise ToolError(_ambiguous_message(customer_id, outermost))
+        raise ToolError(_ambiguous_message(customer_id, outermost, accounts))
 
     def _may_refresh(self, accounts: ReachableAccounts) -> bool:
         return self._age(accounts) >= REFRESH_COOLDOWN_SECONDS
 
     def _age(self, accounts: ReachableAccounts) -> float:
         return self._clock() - accounts.loaded_at
+
+
+def _is_readable_route(
+    accounts: ReachableAccounts, manager_id: str, customer_id: str
+) -> bool:
+    # Outside the priority list an unreadable hierarchy (test account, setup
+    # issues) must not block routes through other managers. It is named in
+    # the error when the customer is not found or ambiguous.
+    try:
+        return accounts.is_reachable_through(manager_id, customer_id)
+    except HierarchyUnreadableError:
+        return False
 
 
 def _read_priority() -> tuple[str, ...]:
@@ -125,10 +144,13 @@ def _read_priority() -> tuple[str, ...]:
             f"{DEFAULT_ENV_VAR} takes a single customer ID; list several "
             f"managers in {PRIORITY_ENV_VAR}."
         )
+    default_priority = (
+        (_parse_env_value(default, DEFAULT_ENV_VAR),) if default else ()
+    )
 
     configured = os.environ.get(PRIORITY_ENV_VAR)
     if configured is None:
-        return (_parse_env_value(default, DEFAULT_ENV_VAR),) if default else ()
+        return default_priority
     return tuple(
         _parse_env_value(entry, PRIORITY_ENV_VAR)
         for entry in configured.split(",")
@@ -145,23 +167,39 @@ def _parse_env_value(value: str, env_var: str) -> str:
 def _not_reachable_message(
     customer_id: str, accounts: ReachableAccounts
 ) -> str:
-    lines = [
+    summary = (
         f"Customer {customer_id} is not reachable with your Google account: "
         "it is neither directly accessible nor below one of the accounts you "
         f"can access directly ({', '.join(sorted(accounts.direct_ids))})."
-    ]
-    for manager_id, error in sorted(accounts.failures_by_manager.items()):
-        lines.append(
-            f"The account hierarchy below {manager_id} could not be read: "
-            f"{error}"
-        )
-    return "\n".join(lines)
+    )
+    return "\n".join([summary, *_unreadable_lines(accounts)])
 
 
-def _ambiguous_message(customer_id: str, manager_ids: list[str]) -> str:
-    return (
+def _ambiguous_message(
+    customer_id: str, manager_ids: list[str], accounts: ReachableAccounts
+) -> str:
+    summary = (
         f"Customer {customer_id} is reachable through several manager "
         f"accounts ({', '.join(manager_ids)}). Pass login_customer_id "
         f"explicitly to choose one, or list the preferred manager in "
         f"{PRIORITY_ENV_VAR}."
     )
+    return "\n".join([summary, *_unreadable_lines(accounts)])
+
+
+def _unreadable_priority_message(
+    customer_id: str, error: HierarchyUnreadableError
+) -> str:
+    return (
+        f"{error}\n{error.manager_id} is listed in {PRIORITY_ENV_VAR}, so "
+        f"customer {customer_id} is not routed through another account. "
+        "Retry in a minute or pass login_customer_id explicitly."
+    )
+
+
+def _unreadable_lines(accounts: ReachableAccounts) -> list[str]:
+    return [
+        f"The account hierarchy below {manager_id} could not be read: "
+        f"{reason}"
+        for manager_id, reason in sorted(accounts.failures_by_manager.items())
+    ]

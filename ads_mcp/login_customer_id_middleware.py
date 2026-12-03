@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token
@@ -10,7 +11,10 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from mcp import types as mcp_types
 
 from ads_mcp.customer_id import parse_customer_id
+from ads_mcp.login_customer_id_rejection_middleware import pending_rejection
 from ads_mcp.login_customer_id_resolver import LoginCustomerIdResolver
+
+logger = logging.getLogger(__name__)
 
 _LOGIN_CUSTOMER_ID = "login_customer_id"
 _CUSTOMER_ID = "customer_id"
@@ -22,7 +26,9 @@ _ADC_USER_KEY = "application-default-credentials"
 class LoginCustomerIdMiddleware(Middleware):
     """Resolves login_customer_id from customer_id for tools that accept it.
 
-    An explicit login_customer_id is kept, but must be a valid customer ID.
+    An explicit login_customer_id is kept, but must be a valid customer ID. A
+    rejected call is passed on unchanged and raised by
+    LoginCustomerIdRejectionMiddleware, so audit and usage logging record it.
     """
 
     def __init__(self, resolver: LoginCustomerIdResolver) -> None:
@@ -33,23 +39,31 @@ class LoginCustomerIdMiddleware(Middleware):
         context: MiddlewareContext[mcp_types.CallToolRequestParams],
         call_next: CallNext,
     ):
+        try:
+            resolved_context = await self._with_login_customer_id(context)
+        except ToolError as rejection:
+            with pending_rejection(rejection):
+                return await call_next(context)
+        return await call_next(resolved_context)
+
+    async def _with_login_customer_id(
+        self, context: MiddlewareContext[mcp_types.CallToolRequestParams]
+    ) -> MiddlewareContext[mcp_types.CallToolRequestParams]:
         if not await _accepts_login_customer_id(context):
-            return await call_next(context)
+            return context
 
         arguments = context.message.arguments or {}
         explicit = arguments.get(_LOGIN_CUSTOMER_ID)
         if explicit is not None:
             _require_customer_id(explicit, _LOGIN_CUSTOMER_ID)
-            return await call_next(context)
+            return context
 
         customer_id = arguments.get(_CUSTOMER_ID)
         if customer_id is None:
-            return await call_next(context)
+            return context
 
-        login_customer_id = await asyncio.to_thread(
-            self._resolver.resolve,
-            _current_user_key(),
-            _require_customer_id(customer_id, _CUSTOMER_ID),
+        login_customer_id = await self._resolve(
+            _require_customer_id(customer_id, _CUSTOMER_ID)
         )
         message = context.message.model_copy(
             update={
@@ -59,7 +73,21 @@ class LoginCustomerIdMiddleware(Middleware):
                 }
             }
         )
-        return await call_next(context.copy(message=message))
+        return context.copy(message=message)
+
+    async def _resolve(self, customer_id: str) -> str:
+        user_key = _current_user_key()
+        try:
+            return await asyncio.to_thread(
+                self._resolver.resolve, user_key, customer_id
+            )
+        except ToolError:
+            raise
+        except Exception as ex:
+            logger.exception("login_customer_id resolution failed")
+            raise ToolError(
+                f"login_customer_id could not be resolved: {ex}"
+            ) from ex
 
 
 async def _accepts_login_customer_id(context: MiddlewareContext) -> bool:
