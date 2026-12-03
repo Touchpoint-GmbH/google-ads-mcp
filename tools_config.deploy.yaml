@@ -1,0 +1,10 @@
+# Tools configuration for the container image built from the Dockerfile,
+# selected via GOOGLE_ADS_MCP_TOOLS_CONFIG.
+
+namespaces:
+  customers: true
+  search: true
+  metadata: true
+  keyword_planner: true
+  labels: false
+  assets: false

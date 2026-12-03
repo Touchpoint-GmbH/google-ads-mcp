@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from fastmcp.tools.base import ToolResult
+from fastmcp_tasks.models import CreateTaskResult
 
 import ads_mcp.usage_log.identity as identity_module
 from ads_mcp.usage_log.middleware import UsageLogMiddleware
@@ -31,11 +33,6 @@ class FailingSink:
         raise RuntimeError("database is down")
 
 
-class FakeResult:
-    def __init__(self, is_error: bool = False):
-        self.is_error = is_error
-
-
 @pytest.fixture(autouse=True)
 def authenticated(monkeypatch):
     monkeypatch.setattr(
@@ -55,7 +52,7 @@ def _context(tool: str = "list_products", arguments: dict | None = None):
 async def test_successful_call_is_logged_as_ok():
     sink = RecordingSink()
     middleware = UsageLogMiddleware(server="google-merchant", sink=sink)
-    result = FakeResult()
+    result = ToolResult(content=[])
 
     returned = await middleware.on_call_tool(
         _context(), lambda ctx: _returns(result)
@@ -90,7 +87,7 @@ async def test_raising_tool_is_logged_as_error_and_reraised():
 async def test_error_result_is_logged_as_error_and_returned_unchanged():
     sink = RecordingSink()
     middleware = UsageLogMiddleware(server="google-merchant", sink=sink)
-    result = FakeResult(is_error=True)
+    result = ToolResult(content=[], is_error=True)
 
     returned = await middleware.on_call_tool(
         _context(), lambda ctx: _returns(result)
@@ -100,11 +97,30 @@ async def test_error_result_is_logged_as_error_and_returned_unchanged():
     assert [call.status for call in sink.calls] == ["error"]
 
 
+async def test_accepted_background_task_is_logged_as_ok_and_returned_unchanged():
+    sink = RecordingSink()
+    middleware = UsageLogMiddleware(server="google-ads", sink=sink)
+    result = CreateTaskResult(
+        task_id="task-1",
+        status="working",
+        created_at="2026-12-03T12:00:00Z",
+        last_updated_at="2026-12-03T12:00:00Z",
+        ttl_ms=None,
+    )
+
+    returned = await middleware.on_call_tool(
+        _context(), lambda ctx: _returns(result)
+    )
+
+    assert returned is result
+    assert [call.status for call in sink.calls] == ["ok"]
+
+
 async def test_sink_failure_does_not_break_the_tool_call():
     middleware = UsageLogMiddleware(
         server="google-merchant", sink=FailingSink()
     )
-    result = FakeResult()
+    result = ToolResult(content=[])
 
     returned = await middleware.on_call_tool(
         _context(), lambda ctx: _returns(result)
@@ -119,7 +135,7 @@ async def test_missing_sub_writes_nothing_but_still_serves_the_call(
     monkeypatch.setattr(identity_module, "get_access_token", lambda: None)
     sink = RecordingSink()
     middleware = UsageLogMiddleware(server="google-merchant", sink=sink)
-    result = FakeResult()
+    result = ToolResult(content=[])
 
     returned = await middleware.on_call_tool(
         _context(), lambda ctx: _returns(result)
@@ -136,7 +152,9 @@ async def test_unlisted_arguments_never_reach_the_row():
         arguments={"query": "SELECT campaign.name FROM campaign"}
     )
 
-    await middleware.on_call_tool(context, lambda ctx: _returns(FakeResult()))
+    await middleware.on_call_tool(
+        context, lambda ctx: _returns(ToolResult(content=[]))
+    )
 
     written = sink.calls[0]
     assert written.account_id is None

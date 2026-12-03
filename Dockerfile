@@ -34,6 +34,8 @@ USER appuser
 ENV GOOGLE_ADS_MCP_STORAGE_TYPE=filetree \
     GOOGLE_ADS_MCP_STORAGE_PATH=/data
 
+ENV GOOGLE_ADS_MCP_TOOLS_CONFIG=/app/tools_config.deploy.yaml
+
 # Expose port 8080 (default for Cloud Run)
 EXPOSE 8080
 

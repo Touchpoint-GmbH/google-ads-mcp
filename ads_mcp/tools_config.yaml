@@ -8,3 +8,5 @@ namespaces:
   search: true
   metadata: true
   keyword_planner: true
+  labels: true
+  assets: true

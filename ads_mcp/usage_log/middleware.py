@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 from fastmcp.server.middleware import Middleware
+from fastmcp.tools.base import ToolResult
 
 from .arguments import read_account_id
 from .config import read_dsn
@@ -25,7 +26,7 @@ class UsageLogMiddleware(Middleware):
         status = "error"
         try:
             result = await call_next(context)
-            status = "ok" if not result.is_error else "error"
+            status = _status_of(result)
             return result
         finally:
             await self._record(context, status)
@@ -56,3 +57,11 @@ class UsageLogMiddleware(Middleware):
             )
         except Exception:
             logger.error("usage log write failed", exc_info=True)
+
+
+def _status_of(result) -> str:
+    if isinstance(result, ToolResult):
+        return "error" if result.is_error else "ok"
+    # An extension answered instead of the tool, e.g. the tasks extension's
+    # CreateTaskResult once the call was accepted as a background task.
+    return "ok"

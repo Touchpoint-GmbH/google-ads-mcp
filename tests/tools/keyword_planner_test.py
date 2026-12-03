@@ -236,7 +236,9 @@ class TestGenerateKeywordIdeas(unittest.TestCase):
             keywords=["running shoes"],
         )
 
-        mock_get_service.assert_called_once_with("KeywordPlanIdeaService")
+        mock_get_service.assert_called_once_with(
+            "KeywordPlanIdeaService", login_customer_id=None
+        )
         self.assertEqual(request.customer_id, "1234567890")
         self.assertEqual(request.language, "languageConstants/1001")
         request.keyword_seed.keywords.extend.assert_called_once_with(
@@ -400,7 +402,9 @@ class TestGenerateKeywordHistoricalMetrics(unittest.TestCase):
             language="1001",
         )
 
-        mock_get_service.assert_called_once_with("KeywordPlanIdeaService")
+        mock_get_service.assert_called_once_with(
+            "KeywordPlanIdeaService", login_customer_id=None
+        )
         request.keywords.extend.assert_called_once_with(["shoes"])
         self.assertEqual(results, [{"text": "shoes"}])
 
@@ -535,7 +539,9 @@ class TestAudienceInsightsTools(unittest.TestCase):
             query_text="running",
         )
 
-        mock_get_service.assert_called_once_with("AudienceInsightsService")
+        mock_get_service.assert_called_once_with(
+            "AudienceInsightsService", login_customer_id=None
+        )
         self.assertEqual(request.customer_id, "1234567890")
         # customer_insights_group is a required API field; must be set.
         self.assertEqual(request.customer_insights_group, "google-ads-mcp")
@@ -560,6 +566,56 @@ class TestAudienceInsightsTools(unittest.TestCase):
 
         mock_get_service.assert_called_once_with("AudienceInsightsService")
         self.assertEqual(result, {"data_months": ["2026-06"]})
+
+
+@patch("ads_mcp.utils.get_googleads_type")
+@patch("ads_mcp.utils.get_googleads_service")
+class TestLoginCustomerIdForwarding(unittest.TestCase):
+    """Verifies the per-call login_customer_id reaches the service factory."""
+
+    def test_generate_keyword_ideas(self, mock_get_service, mock_get_type):
+        mock_get_service.return_value.generate_keyword_ideas.return_value = []
+
+        keyword_planner.generate_keyword_ideas(
+            customer_id="1234567890",
+            geo_target_constants=["2276"],
+            language="1001",
+            keywords=["shoes"],
+            login_customer_id="111-222-3333",
+        )
+
+        mock_get_service.assert_called_once_with(
+            "KeywordPlanIdeaService", login_customer_id="111-222-3333"
+        )
+
+    def test_generate_keyword_historical_metrics(
+        self, mock_get_service, mock_get_type
+    ):
+        keyword_planner.generate_keyword_historical_metrics(
+            customer_id="1234567890",
+            keywords=["shoes"],
+            geo_target_constants=["2276"],
+            language="1001",
+            login_customer_id="1112223333",
+        )
+
+        mock_get_service.assert_called_once_with(
+            "KeywordPlanIdeaService", login_customer_id="1112223333"
+        )
+
+    def test_list_audience_insights_attributes(
+        self, mock_get_service, mock_get_type
+    ):
+        keyword_planner.list_audience_insights_attributes(
+            customer_id="1234567890",
+            dimensions=["AFFINITY_USER_INTEREST"],
+            query_text="running",
+            login_customer_id=1112223333,
+        )
+
+        mock_get_service.assert_called_once_with(
+            "AudienceInsightsService", login_customer_id=1112223333
+        )
 
 
 class TestErrorTranslation(unittest.TestCase):

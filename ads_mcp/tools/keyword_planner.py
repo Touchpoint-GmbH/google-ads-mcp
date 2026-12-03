@@ -252,6 +252,7 @@ def generate_keyword_ideas(
     months_back: int | None = None,
     start_year_month: str | None = None,
     end_year_month: str | None = None,
+    login_customer_id: str | int | None = None,
 ) -> List[Dict[str, Any]]:
     """Generates keyword ideas with historical metrics (search volume, competition, CPC bid ranges).
 
@@ -292,13 +293,16 @@ def generate_keyword_ideas(
             Overrides `months_back`.
         end_year_month: Inclusive end of an exact window, as 'YYYY-MM'. Defaults
             to the last complete month.
+        login_customer_id: Optional manager customer ID to use as the login-customer-id header.
     """
     if not keywords and not page_url:
         raise ToolError(
             "Provide at least one seed: 'keywords', 'page_url', or both."
         )
 
-    service = utils.get_googleads_service("KeywordPlanIdeaService")
+    service = utils.get_googleads_service(
+        "KeywordPlanIdeaService", login_customer_id=login_customer_id
+    )
     request = utils.get_googleads_type("GenerateKeywordIdeasRequest")
 
     request.customer_id = customer_id
@@ -344,6 +348,7 @@ def generate_keyword_historical_metrics(
     months_back: int | None = _MAX_HISTORY_MONTHS,
     start_year_month: str | None = None,
     end_year_month: str | None = None,
+    login_customer_id: str | int | None = None,
 ) -> List[Dict[str, Any]]:
     """Returns historical metrics (search volume, competition, CPC bid ranges) for specific keywords.
 
@@ -374,8 +379,11 @@ def generate_keyword_historical_metrics(
             Overrides `months_back`.
         end_year_month: Inclusive end of an exact window, as 'YYYY-MM'. Defaults
             to the last complete month.
+        login_customer_id: Optional manager customer ID to use as the login-customer-id header.
     """
-    service = utils.get_googleads_service("KeywordPlanIdeaService")
+    service = utils.get_googleads_service(
+        "KeywordPlanIdeaService", login_customer_id=login_customer_id
+    )
     request = utils.get_googleads_type(
         "GenerateKeywordHistoricalMetricsRequest"
     )
@@ -439,6 +447,7 @@ def list_audience_insights_attributes(
     dimensions: List[str],
     query_text: str,
     customer_insights_group: str = "google-ads-mcp",
+    login_customer_id: str | int | None = None,
 ) -> List[Dict[str, Any]]:
     """Searches for audience attributes (interests, demographics, entities, locations) by free text.
 
@@ -456,8 +465,11 @@ def list_audience_insights_attributes(
         query_text: The free-text term to search for (e.g. 'running shoes').
         customer_insights_group: A label used to group insights requests. This is
             a required API field; a default is provided.
+        login_customer_id: Optional manager customer ID to use as the login-customer-id header.
     """
-    service = utils.get_googleads_service("AudienceInsightsService")
+    service = utils.get_googleads_service(
+        "AudienceInsightsService", login_customer_id=login_customer_id
+    )
     request = utils.get_googleads_type("ListAudienceInsightsAttributesRequest")
 
     request.customer_id = customer_id

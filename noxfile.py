@@ -15,7 +15,7 @@
 import nox
 import sys
 
-PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13"]
+PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14"]
 
 # Run the suite with pytest rather than `unittest discover`: the usage_log
 # tests are written as plain functions, which unittest does not collect at all
