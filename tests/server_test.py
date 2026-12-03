@@ -19,6 +19,11 @@ import unittest
 from unittest.mock import patch
 
 
+def _isolated_middleware(server):
+    """run_server() adds middleware to the shared server; keep it per test."""
+    return patch.object(server, "middleware", list(server.middleware))
+
+
 class TestUtils(unittest.TestCase):
     """Test cases for the server module."""
 
@@ -45,8 +50,9 @@ class TestUtils(unittest.TestCase):
             "MCP_USAGE_DSN": "postgresql://test",
         }
         with patch.dict(server.os.environ, env, clear=True):
-            with patch.object(server.mcp, "run") as run:
-                server.run_server()
+            with _isolated_middleware(server.mcp):
+                with patch.object(server.mcp, "run") as run:
+                    server.run_server()
 
         run.assert_called_once_with(
             transport="streamable-http",
@@ -83,10 +89,34 @@ class TestUtils(unittest.TestCase):
         from ads_mcp import server
 
         with patch.dict(server.os.environ, {}, clear=True):
-            with patch.object(server.mcp, "run") as run:
-                server.run_server()
+            with _isolated_middleware(server.mcp):
+                with patch.object(server.mcp, "run") as run:
+                    server.run_server()
 
         run.assert_called_once_with()
+
+    def test_login_customer_id_middleware_runs_directly_before_audit(self):
+        from ads_mcp import server
+        from ads_mcp.audit import AuditMiddleware
+        from ads_mcp.login_customer_id_middleware import (
+            LoginCustomerIdMiddleware,
+        )
+
+        with patch.dict(server.os.environ, {}, clear=True):
+            with _isolated_middleware(server.mcp):
+                server.insert_login_customer_id_middleware(server.mcp)
+                types = [type(m) for m in server.mcp.middleware]
+
+        audit_index = types.index(AuditMiddleware)
+        self.assertIs(types[audit_index - 1], LoginCustomerIdMiddleware)
+
+    def test_login_customer_id_middleware_requires_audit(self):
+        from fastmcp import FastMCP
+        from ads_mcp import server
+
+        with patch.dict(server.os.environ, {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                server.insert_login_customer_id_middleware(FastMCP("bare"))
 
     def test_tasks_extension_registered(self):
         """Tests that the tasks extension required by task-enabled tools is registered."""

@@ -28,7 +28,11 @@ from ads_mcp.resources import (
     release_notes,
     segments,
 )  # noqa: F401
+from ads_mcp.audit import AuditMiddleware
+from ads_mcp.login_customer_id_middleware import LoginCustomerIdMiddleware
+from ads_mcp.login_customer_id_resolver import LoginCustomerIdResolver
 from ads_mcp.usage_log import UsageLogMiddleware
+from fastmcp import FastMCP
 import logging
 
 _LOGGERS_THAT_PRINT_ACCESS_TOKENS = ("httpx", "httpx2")
@@ -37,6 +41,8 @@ _LOGGERS_THAT_PRINT_ACCESS_TOKENS = ("httpx", "httpx2")
 def run_server() -> None:
     for logger_name in _LOGGERS_THAT_PRINT_ACCESS_TOKENS:
         logging.getLogger(logger_name).setLevel(logging.WARNING)
+
+    insert_login_customer_id_middleware(mcp)
 
     _CLIENT_ID = os.environ.get("GOOGLE_ADS_MCP_OAUTH_CLIENT_ID")
     _CLIENT_SECRET = os.environ.get("GOOGLE_ADS_MCP_OAUTH_CLIENT_SECRET")
@@ -56,6 +62,31 @@ def run_server() -> None:
         )
     else:
         mcp.run()
+
+
+def insert_login_customer_id_middleware(server: FastMCP) -> None:
+    """Places login_customer_id resolution directly before the audit.
+
+    The audit records the login_customer_id a call is made with, so it must see
+    the resolved value.
+    """
+    audit_index = next(
+        (
+            index
+            for index, middleware in enumerate(server.middleware)
+            if isinstance(middleware, AuditMiddleware)
+        ),
+        None,
+    )
+    if audit_index is None:
+        raise RuntimeError(
+            "AuditMiddleware is not registered; login_customer_id resolution "
+            "must run before it."
+        )
+    server.middleware.insert(
+        audit_index,
+        LoginCustomerIdMiddleware(LoginCustomerIdResolver.from_env()),
+    )
 
 
 if __name__ == "__main__":

@@ -485,6 +485,28 @@
       "annotations": {
         "readOnlyHint": true
       },
+      "description": "Lists every Google Ads account you can reach, with names.\n\nCovers the accounts you can access directly and every account below them\nin manager hierarchies. Use it to find an account's customer_id by name.\nOther tools take these customer IDs without login_customer_id; the server\npicks the manager account to go through.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "customers_list_reachable_accounts",
+      "outputSchema": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Customers List Reachable Accounts"
+    },
+    {
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "description": "Returns historical metrics (search volume, competition, CPC bid ranges) for specific keywords.\n\nUnlike `generate_keyword_ideas`, this does not expand seeds; it reports\nmetrics for exactly the keywords you pass.\n\nSee `generate_keyword_ideas` for the accepted `customer_id`,\n`geo_target_constants`, `language`, and `keyword_plan_network` formats.\n\n### history window\n    Defaults to the full 48 months the API offers, so `monthly_search_volumes`\n    can be read as a multi-year demand trend including seasonality. Pass a\n    smaller `months_back`, or pin an exact window with\n    `start_year_month`/`end_year_month`, e.g. to compare like-for-like\n    periods across years. The API caps search volume at 4 years and silently\n    returns only the months it has, so an over-wide window is not an error.",
       "inputSchema": {
         "additionalProperties": false,

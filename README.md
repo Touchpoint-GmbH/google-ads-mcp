@@ -147,6 +147,18 @@ If you access client accounts through a Google Ads Manager Account (MCC), you ca
 
 See [Google Ads API Call Structure (`login-customer-id`)](https://developers.google.com/google-ads/api/docs/concepts/call-structure#cid) for details.
 
+#### Automatic `login_customer_id` Resolution
+
+When a tool call has a `customer_id` but no `login_customer_id`, the server picks one for the calling user, so a single deployment serves accounts under several manager accounts:
+
+1. The first manager listed in `GOOGLE_ADS_LOGIN_CUSTOMER_ID_PRIORITY` that the user can access directly and that the customer is below.
+2. Otherwise the customer itself, if the user can access it directly.
+3. Otherwise the one manager the user can access directly that the customer is below; of nested managers, the outermost.
+
+Several unrelated managers, or none, fail the call with an error that lists them. Accessible accounts are cached per user for an hour; an unknown customer triggers one reload, at most once a minute. An explicit `login_customer_id` is used as given, but must be a 10-digit customer ID. Google still decides on every call whether the user has access.
+
+Without `GOOGLE_ADS_LOGIN_CUSTOMER_ID_PRIORITY`, a single `GOOGLE_ADS_LOGIN_CUSTOMER_ID` serves as the priority list. Invalid values in either variable stop the server at startup.
+
 #### Other MCP Clients (Claude Code, Cursor, VS Code)
 
 The `mcpServers` JSON format works across standard MCP clients—place it in the client's configuration file (for example, `~/.claude/settings.json` for Claude Code, `.cursor/mcp.json` for Cursor, or `.vscode/mcp.json` for VS Code).
@@ -164,6 +176,7 @@ By default, tools are mounted with their category namespace prefix (`<namespace>
 | `search_search` | `search` | Read | Queries Google Ads account data using GAQL (Google Ads Query Language). |
 | `metadata_get_resource_metadata` | `metadata` | Read | Retrieves selectable, filterable, and sortable field metadata for a Google Ads API resource (e.g., `campaign`). |
 | `customers_list_accessible_customers` | `customers` | Read | Lists customer IDs directly accessible to the authenticated user. |
+| `customers_list_reachable_accounts` | `customers` | Read | Lists every account the authenticated user reaches, directly or below a manager, with name, manager flag, status and the directly accessible accounts it is reachable through. |
 | `assets_create_asset` | `assets` | Mutate | Creates Google Ads assets (`TEXT`, `IMAGE`, `YOUTUBE_VIDEO`, `SITELINK`, `CALLOUT`, `STRUCTURED_SNIPPET`, plus additional types via `extra_params`). Note: `image_asset_path` is local `stdio` only; use base64 `image_asset_data` over HTTP. |
 | `assets_upload_video_asset` | `assets` | Mutate | Uploads a local video file to YouTube via a background task so it can be referenced by video assets (local `stdio` mode only). |
 | `labels_manage_labels` | `labels` | Mutate | Creates, updates, and removes account labels. |
@@ -247,6 +260,7 @@ Audit records can also be persisted to `filetree`, `redis`, `firestore`, or `mem
 | Variable | Description |
 | :--- | :--- |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Optional default Manager Account (MCC) customer ID when accessing client accounts through a manager. |
+| `GOOGLE_ADS_LOGIN_CUSTOMER_ID_PRIORITY` | Optional comma-separated manager customer IDs, preferred in this order by the [automatic `login_customer_id` resolution](#automatic-login_customer_id-resolution). |
 | `GOOGLE_ADS_MCP_TOOLS_CONFIG` | Optional path to a custom `tools_config.yaml` file. |
 | `PORT` | HTTP listen port when running in Streamable HTTP mode (default: `8080`). |
 | `GOOGLE_ADS_MCP_OAUTH_CLIENT_ID` | Google Cloud OAuth 2.0 Client ID. Setting both ID and Secret enables OAuth Proxy & Streamable HTTP mode. |
