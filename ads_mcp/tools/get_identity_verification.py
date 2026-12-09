@@ -21,6 +21,14 @@ def get_identity_verification(
 
     This state is not available through the search tool.
 
+    The Google Ads API only answers for accounts whose billing setup is
+    monthly invoicing. For any other account the call fails with the API's
+    error, for example "only open to customers with billing setup for monthly
+    invoicing" or, for an account without billing such as a manager account,
+    "Customer does not have an active billing linked". Such an error means the
+    state cannot be read through the API, not that the verification is
+    missing; it then has to be checked in the Google Ads interface.
+
     The result has one entry per verification program, named by
     "verification_program". "progress" holds program_status
     (PENDING_USER_ACTION, PENDING_REVIEW, SUCCESS or FAILURE), the action_url

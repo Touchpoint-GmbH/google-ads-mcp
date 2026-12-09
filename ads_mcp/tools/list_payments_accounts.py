@@ -22,9 +22,13 @@ def list_payments_accounts(
     not the payment methods (cards, bank accounts, backup methods) behind
     them; the Google Ads API does not expose payment methods.
 
-    To see which payments account an account is billed through and the status
-    of that billing setup, query the billing_setup resource with the search
-    tool instead.
+    The list does not say which payments account the account is billed
+    through, and a payments account the account holds itself is not part of
+    it. For that and for the status of the billing setup, query the
+    billing_setup resource with the search tool instead.
+
+    customer_id must be a serving account; the API rejects manager accounts
+    with "PaymentsAccountService is not supported for manager customers".
 
     Each entry holds payments_account_id, name, currency_code,
     payments_profile_id, secondary_payments_profile_id (a second payments
